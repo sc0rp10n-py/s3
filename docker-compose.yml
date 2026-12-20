@@ -1,4 +1,4 @@
-name: minio
+name: s3
 
 # S3-compatible object storage. Pick ONE engine per host: both use the same
 # ports, so run either `silo` or `rustfs`, not both.

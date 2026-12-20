@@ -75,7 +75,7 @@ Use path-style requests (`forcePathStyle: true` in the AWS SDK).
 Call it from a project's Makefile once, when setting up a server:
 
 ```make
-S3_DIR ?= ../minio
+S3_DIR ?= ../s3
 
 s3:
 	$(MAKE) -C $(S3_DIR) app NAME=myapp
