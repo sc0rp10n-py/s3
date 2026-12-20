@@ -1,0 +1,7 @@
+.env
+data/
+backups/
+.site.caddy
+.agent/
+.cursor/
+.DS_Store

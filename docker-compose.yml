@@ -1,0 +1,80 @@
+name: minio
+
+# S3-compatible object storage. Pick ONE engine per host: both use the same
+# ports, so run either `silo` or `rustfs`, not both.
+#
+#   make up                     # uses ENGINE from .env (default: silo)
+#   make up ENGINE=rustfs
+#   docker compose --profile rustfs up -d --wait   # without make
+
+x-common: &common
+  restart: unless-stopped
+  ports:
+    # Bound to localhost by default. Docker-published ports bypass ufw/iptables
+    # rules, so 0.0.0.0 would expose the server to the internet on a VPS.
+    # Public access goes through Caddy (make site).
+    - "${BIND_ADDR:-127.0.0.1}:${API_PORT:-9000}:9000"
+    - "${BIND_ADDR:-127.0.0.1}:${CONSOLE_PORT:-9001}:9001"
+    # App containers reach the API at 172.17.0.1 via compose.bridge.yml
+    # (enabled by COMPOSE_FILE in .env).
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  # Silo: community-maintained fork of MinIO (upstream is archived). Same data
+  # format, env vars and `mc` client as MinIO.
+  silo:
+    <<: *common
+    profiles: ["silo"]
+    image: ${SILO_IMAGE:-pgsty/silo:latest}
+    container_name: silo
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ROOT_USER:?set S3_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${S3_ROOT_PASSWORD:?set S3_ROOT_PASSWORD in .env}
+      # Public URLs (set by S3_DOMAIN / CONSOLE_DOMAIN in .env), so console
+      # share links and redirects use the Caddy domains.
+      MINIO_SERVER_URL: ${S3_DOMAIN:+https://${S3_DOMAIN}}
+      MINIO_BROWSER_REDIRECT_URL: ${CONSOLE_DOMAIN:+https://${CONSOLE_DOMAIN}}
+      # Pre-authenticated `mc` alias "local" for make targets (docker exec).
+      MC_HOST_local: http://${S3_ROOT_USER}:${S3_ROOT_PASSWORD}@127.0.0.1:9000
+    volumes:
+      - ./data/silo:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+
+  # RustFS: S3-compatible store written in Rust. Runs as uid 10001, so
+  # `make up` hands data/rustfs to that user.
+  rustfs:
+    <<: *common
+    profiles: ["rustfs"]
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:latest}
+    container_name: rustfs
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ROOT_USER:?set S3_ROOT_USER in .env}
+      RUSTFS_SECRET_KEY: ${S3_ROOT_PASSWORD:?set S3_ROOT_PASSWORD in .env}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      # Log to stdout (docker logs) instead of a directory inside the container.
+      RUSTFS_OBS_LOG_DIRECTORY: ""
+      # Pre-authenticated `rc` alias "local" for make targets (docker exec).
+      RC_HOST_local: http://${S3_ROOT_USER}:${S3_ROOT_PASSWORD}@127.0.0.1:9000
+    volumes:
+      - ./data/rustfs:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s

@@ -1,0 +1,14 @@
+# Also publish the S3 API on the Docker bridge gateway, so app containers can
+# use http://172.17.0.1:9000 without sharing a network with this repo.
+#
+# Enabled by COMPOSE_FILE in .env (set by `make init` on Linux). Not on macOS:
+# Docker Desktop has no 172.17.0.1 on the host, so the bind would fail; use
+# host.docker.internal there instead.
+
+services:
+  silo:
+    ports:
+      - "${BRIDGE_ADDR:-172.17.0.1}:${API_PORT:-9000}:9000"
+  rustfs:
+    ports:
+      - "${BRIDGE_ADDR:-172.17.0.1}:${API_PORT:-9000}:9000"
